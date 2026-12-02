@@ -1,0 +1,429 @@
+============================= test session starts ==============================
+platform linux -- Python 3.11.2, pytest-8.3.4, pluggy-1.7.0 -- /workspace/.venv/bin/python
+rootdir: /workspace
+configfile: pytest.ini
+plugins: anyio-4.16.0
+collecting ... collected 14 items
+
+tests/kf_f13_ver_mismatch.py::test_fixture_stale_seal_read_still_formal_put_incident_is_blocked FAILED [  7%]
+tests/kf_f13_ver_mismatch.py::test_missing_new_version_fk_means_zero_formal_write FAILED [ 14%]
+tests/kf_f13_ver_mismatch.py::test_current_version_lot_put_pins_new_version_fk FAILED [ 21%]
+tests/kf_f13_ver_mismatch.py::test_put_without_version_mutex_lease_is_rejected FAILED [ 28%]
+tests/kf_f13_ver_mismatch.py::test_warehouse_page_wires_mutex_and_version_pin FAILED [ 35%]
+tests/kf_f13_ver_mismatch.py::test_curve_page_exposes_upgrade_and_versions FAILED [ 42%]
+tests/kf_f13_mirage_ver.py::test_inspect_list_does_not_fake_green_for_stale_version FAILED [ 50%]
+tests/kf_f13_mirage_ver.py::test_curve_detail_reports_current_version_and_history FAILED [ 57%]
+tests/kf_f13_mirage_ver.py::test_inspect_page_renders_version_truth_not_aligned_boolean_only FAILED [ 64%]
+tests/kf_f13_mirage_ver.py::test_audit_page_records_version_block_and_upgrade FAILED [ 71%]
+tests/kf_f13_race_ver.py::test_mutex_key_is_the_ledger_placeholder PASSED [ 78%]
+tests/kf_f13_race_ver.py::test_concurrent_acquire_two_parties_exactly_one_winner_one_loser_trace FAILED [ 85%]
+tests/kf_f13_race_ver.py::test_concurrent_dual_puts_never_land_second_formal_row FAILED [ 92%]
+tests/kf_f13_race_ver.py::test_race_traces_survive_but_formal_book_has_no_loser_row FAILED [100%]
+
+=================================== FAILURES ===================================
+______ test_fixture_stale_seal_read_still_formal_put_incident_is_blocked _______
+
+client = <starlette.testclient.TestClient object at 0x7f749ff14050>
+
+    def test_fixture_stale_seal_read_still_formal_put_incident_is_blocked(client):
+        """夹具「检选读旧封存版仍正式入仓」：升版后旧批入仓必须零落笔。"""
+        h = kf.auth_headers(client, "chief")
+    
+        fid, seal_v1 = kf.create_sealed_firing(client, h, "KF13-A-STALE-01")
+        v1_id = seal_v1["id"]
+        lot = kf.create_inspect_lot(
+            client, h, fid, qty=12, seal_version_id=v1_id,
+            note="检选页读到旧封存版本 V1 后登记",
+        )
+        lot_id = lot["id"]
+    
+        # 细项封存升版 → V2 成为现行版本
+        acq_status, up = kf.upgrade_seal(client, h, fid, change_note="细项复核升版 V2")
+        assert acq_status == 200, f"升版前抢锁失败: {acq_status}"
+>       assert up.status_code == 200, f"升版端点缺失或失败: {up.status_code} {up.text}"
+E       AssertionError: 升版端点缺失或失败: 404 {"detail":"Not Found"}
+E       assert 404 == 200
+E        +  where 404 = <Response [404 Not Found]>.status_code
+
+tests/kf_f13_ver_mismatch.py:38: AssertionError
+_____________ test_missing_new_version_fk_means_zero_formal_write ______________
+
+client = <starlette.testclient.TestClient object at 0x7f749ee26550>
+
+    def test_missing_new_version_fk_means_zero_formal_write(client):
+        """升版入仓专核：新版外键缺失（历史/脏数据批次）则正式货位零落笔。"""
+        h = kf.auth_headers(client, "chief")
+        fid, seal_v1 = kf.create_sealed_firing(client, h, "KF13-A-NOFK-01")
+    
+        # 直接构造一条缺封存版本外键的正式检选批次（模拟旧库卷/外键缺失）
+>       lot_id = kf.db_exec(
+            """
+            INSERT INTO inspect_lots(firing_id, grade, qty, aligned_seal, seal_version_id,
+                                     created_at, operator, note)
+            VALUES (?, '合格', 5, 1, NULL, '2026-12-02T08:00:00+00:00', 'inspector', '旧版外键缺失')
+            """,
+            (fid,),
+        )
+
+tests/kf_f13_ver_mismatch.py:79: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+sql = "\n        INSERT INTO inspect_lots(firing_id, grade, qty, aligned_seal, seal_version_id,\n                           ...t, operator, note)\n        VALUES (?, '合格', 5, 1, NULL, '2026-12-02T08:00:00+00:00', 'inspector', '旧版外键缺失')\n        "
+args = (3,)
+
+    def db_exec(sql: str, args: tuple = ()) -> int:
+        from backend import db
+    
+        conn = db.connect()
+        try:
+>           cur = conn.execute(sql, args)
+E           sqlite3.OperationalError: table inspect_lots has no column named seal_version_id
+
+tests/kf_f13_support.py:225: OperationalError
+_______________ test_current_version_lot_put_pins_new_version_fk _______________
+
+client = <starlette.testclient.TestClient object at 0x7f749ee6df10>
+
+    def test_current_version_lot_put_pins_new_version_fk(client):
+        """升版后按现行新版检选入仓：正式行必须钉新版外键且容量同事务更新。"""
+        h = kf.auth_headers(client, "chief")
+        fid, seal_v1 = kf.create_sealed_firing(client, h, "KF13-A-ALIGNED-01")
+        old_lot = kf.create_inspect_lot(client, h, fid, qty=3, seal_version_id=seal_v1["id"])
+    
+        _, up = kf.upgrade_seal(client, h, fid)
+>       assert up.status_code == 200, up.text
+E       AssertionError: {"detail":"Not Found"}
+E       assert 404 == 200
+E        +  where 404 = <Response [404 Not Found]>.status_code
+
+tests/kf_f13_ver_mismatch.py:105: AssertionError
+_______________ test_put_without_version_mutex_lease_is_rejected _______________
+
+client = <starlette.testclient.TestClient object at 0x7f749ed4ef50>
+
+    def test_put_without_version_mutex_lease_is_rejected(client):
+        """货位仓路径必须持「版本入仓互斥」锁才准写正式（锁册键在路径上生效）。"""
+        h = kf.auth_headers(client, "chief")
+        fid, seal_v1 = kf.create_sealed_firing(client, h, "KF13-A-NOLOCK-01")
+        lot = kf.create_inspect_lot(client, h, fid, qty=2, seal_version_id=seal_v1["id"])
+    
+        pr = client.post(
+            "/api/warehouse/puts",
+            headers=h,
+            json={
+                "inspect_lot_id": lot["id"],
+                "bay_code": kf.EMPTY_BAY,
+                "qty": 2,
+                "lock_key": MUTEX_KEY,
+            },
+        )
+>       assert pr.status_code == 409, f"未持互斥锁不得写正式入仓: {pr.status_code} {pr.text}"
+E       AssertionError: 未持互斥锁不得写正式入仓: 200 {"ok":true}
+E       assert 200 == 409
+E        +  where 200 = <Response [200 OK]>.status_code
+
+tests/kf_f13_ver_mismatch.py:155: AssertionError
+_______________ test_warehouse_page_wires_mutex_and_version_pin ________________
+
+client = <starlette.testclient.TestClient object at 0x7f749ebec390>
+
+    def test_warehouse_page_wires_mutex_and_version_pin(client):
+        """页面侧盯防：货位仓页必须走「版本入仓互斥」锁并携带 lock_key（禁只改检选页版本字）。"""
+        src = kf.read_repo_file("frontend/js/views/warehouse_bay.js")
+>       assert "版本入仓互斥" in src, "货位仓页入仓前必须抢锁册键 版本入仓互斥"
+E       AssertionError: 货位仓页入仓前必须抢锁册键 版本入仓互斥
+E       assert '版本入仓互斥' in 'import { api } from "../api.js";\nconst { ref, onMounted, defineComponent } = Vue;\nexport function createWarehouseBay() {\n  return defineComponent({\n    name: "WarehouseBay",\n    setup() {\n      const bays = ref([]);\n      const puts = ref([]);\n      const bayForm = ref({ bay_code: "", capacity: 200 });\n      const putForm = ref({ inspect_lot_id: 1, bay_code: "W-A1", qty: 5 });\n      const msg = ref("");\n      async function load() {\n        const res = await api("/api/warehouse");\n        bays.value = res.bays || [];\n        puts.value = res.puts || [];\n      }\n      async function createBay() { await api("/api/warehouse/bays", { method: "POST", body: bayForm.value }); await load(); }\n      async function put() {\n        try { await api("/api/warehouse/puts", { method: "POST", body: putForm.value }); await load(); }\n        catch (e) { msg.value = e.message; }\n      }\n      onMounted(load);\n      return { bays, puts, bayForm, putForm, msg, createBay, put };\n    },\n    template: `\n    <div class="panel">\n      <h3>货位仓</h3>\n      <div class="row">\n        <div><label>货位码</label><input v-model="bayForm.bay_code" /></div>\n        <div><label>容量</label><input type="number" v-model.number="bayForm.capacity" /></div>\n        <div><label>&nbsp;</label><button class="primary" @click="createBay">新货位</button></div>\n      </div>\n      <div class="row" style="margin-top:10px">\n        <div><label>检选批次ID</label><input type="number" v-model.number="putForm.inspect_lot_id" /></div>\n        <div><label>货位</label><input v-model="putForm.bay_code" /></div>\n        <div><label>数量</label><input type="number" v-model.number="putForm.qty" /></div>\n        <div><label>&nbsp;</label><button class="ghost" @click="put">入仓</button></div>\n      </div>\n      <p class="tag-bad" v-if="msg">{{ msg }}</p>\n    </div>\n    <div class="grid">\n      <div class="panel" v-for="b in bays" :key="b.id">\n        <strong>{{ b.bay_code }}</strong>\n        <p class="muted">已用 {{ b.used }} / {{ b.capacity }}</p>\n      </div>\n    </div>`,\n  });\n}\n'
+
+tests/kf_f13_ver_mismatch.py:162: AssertionError
+_________________ test_curve_page_exposes_upgrade_and_versions _________________
+
+client = <starlette.testclient.TestClient object at 0x7f749ecddf50>
+
+    def test_curve_page_exposes_upgrade_and_versions(client):
+        """测温曲线页必须能触发升版并展示版本序列（升版动作的页面入口在曲线页）。"""
+        src = kf.read_repo_file("frontend/js/views/curve_seal.js")
+>       assert "seal-upgrade" in src, "测温曲线页必须有升版调用"
+E       AssertionError: 测温曲线页必须有升版调用
+E       assert 'seal-upgrade' in 'import { api } from "../api.js";\nconst { ref, onMounted, defineComponent } = Vue;\n\nexport function createCurveSeal() {\n  return defineComponent({\n    name: "CurveSeal",\n    setup() {\n      const firingId = ref(2);\n      const data = ref({ points: [], seal: null, shadow_edits: [] });\n      const point = ref({ minute_offset: 0, temp_c: 25, use_stub: false });\n      const msg = ref("");\n      async function load() {\n        data.value = await api(`/api/curves/${firingId.value}`);\n      }\n      async function addPoint() {\n        try {\n          await api(`/api/curves/${firingId.value}/points`, { method: "POST", body: point.value });\n          await load();\n        } catch (e) { msg.value = e.message; }\n      }\n      async function acquire() {\n        await api("/api/locks/acquire", { method: "POST", body: { lock_key: "curve-seal", ttl_seconds: 180 } });\n      }\n      async function seal() {\n        try {\n          await acquire();\n          await api(`/api/curves/${firingId.value}/seal`, { method: "POST", body: { lock_key: "curve-seal" } });\n          await load();\n        } catch (e) { msg.value = e.message; }\n      }\n      async function shadow() {\n...n        <div><label>窑次ID</label><input type="number" v-model.number="firingId" @change="load" /></div>\n        <div><label>分钟</label><input type="number" v-model.number="point.minute_offset" /></div>\n        <div><label>温度</label><input type="number" v-model.number="point.temp_c" /></div>\n        <div><label>用测温桩</label><select v-model="point.use_stub"><option :value="false">否</option><option :value="true">是</option></select></div>\n        <div><label>&nbsp;</label><button class="primary" @click="addPoint">写入测温点</button></div>\n        <div><label>&nbsp;</label><button class="ghost" @click="seal">封存曲线</button></div>\n        <div><label>&nbsp;</label><button class="ghost" @click="shadow">影子改点</button></div>\n      </div>\n      <p class="tag-bad" v-if="msg">{{ msg }}</p>\n      <p class="muted" v-if="data.seal">封存戳 {{ data.seal.seal_token }} · 峰温 {{ data.seal.peak_c }}</p>\n    </div>\n    <div class="panel">\n      <table>\n        <thead><tr><th>分钟</th><th>温度</th><th>来源</th></tr></thead>\n        <tbody><tr v-for="p in data.points" :key="p.id"><td>{{ p.minute_offset }}</td><td>{{ p.temp_c }}</td><td>{{ p.source }}</td></tr></tbody>\n      </table>\n    </div>`,\n  });\n}\n'
+
+tests/kf_f13_ver_mismatch.py:170: AssertionError
+___________ test_inspect_list_does_not_fake_green_for_stale_version ____________
+
+client = <starlette.testclient.TestClient object at 0x7f74a0763350>
+
+    def test_inspect_list_does_not_fake_green_for_stale_version(client):
+        """旧版批次 aligned_seal 仍为 1，但 version_aligned/enterable 必须为假。"""
+        h = kf.auth_headers(client, "chief")
+>       fid, v1, v2, lot_old, lot_new = _stale_and_current_lots(client, h, "KF13-B-MIRAGE")
+
+tests/kf_f13_mirage_ver.py:40: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+client = <starlette.testclient.TestClient object at 0x7f74a0763350>
+h = {'Authorization': 'Bearer kiln-chief'}, run_prefix = 'KF13-B-MIRAGE'
+
+    def _stale_and_current_lots(client, h, run_prefix: str):
+        """构造同一窑次下：旧版批次 L_old（钉 V1）+ 升版 V2 + 现行批次 L_new（钉 V2）。"""
+        fid, seal_v1 = kf.create_sealed_firing(client, h, f"{run_prefix}-FID")
+        v1_id = seal_v1["id"]
+        lot_old = kf.create_inspect_lot(
+            client, h, fid, qty=10, seal_version_id=v1_id,
+            note="升版前检选页登记，页面仍持 V1 版本号",
+        )
+        _, up = kf.upgrade_seal(client, h, fid, change_note="假绿场景升版 V2")
+>       assert up.status_code == 200, up.text
+E       AssertionError: {"detail":"Not Found"}
+E       assert 404 == 200
+E        +  where 404 = <Response [404 Not Found]>.status_code
+
+tests/kf_f13_mirage_ver.py:28: AssertionError
+____________ test_curve_detail_reports_current_version_and_history _____________
+
+client = <starlette.testclient.TestClient object at 0x7f749ff8dc50>
+
+    def test_curve_detail_reports_current_version_and_history(client):
+        """测温曲线详情：seal 指向现行 V2，seal_versions 含 V1/V2 且仅 V2 current。"""
+        h = kf.auth_headers(client, "chief")
+>       fid, v1, v2, _, _ = _stale_and_current_lots(client, h, "KF13-B-CURVE")
+
+tests/kf_f13_mirage_ver.py:71: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+client = <starlette.testclient.TestClient object at 0x7f749ff8dc50>
+h = {'Authorization': 'Bearer kiln-chief'}, run_prefix = 'KF13-B-CURVE'
+
+    def _stale_and_current_lots(client, h, run_prefix: str):
+        """构造同一窑次下：旧版批次 L_old（钉 V1）+ 升版 V2 + 现行批次 L_new（钉 V2）。"""
+        fid, seal_v1 = kf.create_sealed_firing(client, h, f"{run_prefix}-FID")
+        v1_id = seal_v1["id"]
+        lot_old = kf.create_inspect_lot(
+            client, h, fid, qty=10, seal_version_id=v1_id,
+            note="升版前检选页登记，页面仍持 V1 版本号",
+        )
+        _, up = kf.upgrade_seal(client, h, fid, change_note="假绿场景升版 V2")
+>       assert up.status_code == 200, up.text
+E       AssertionError: {"detail":"Not Found"}
+E       assert 404 == 200
+E        +  where 404 = <Response [404 Not Found]>.status_code
+
+tests/kf_f13_mirage_ver.py:28: AssertionError
+_______ test_inspect_page_renders_version_truth_not_aligned_boolean_only _______
+
+client = <starlette.testclient.TestClient object at 0x7f74a00ce710>
+
+    def test_inspect_page_renders_version_truth_not_aligned_boolean_only(client):
+        """出窑检选页源码契约：红绿由版本对齐事实驱动，旧版显式标串版禁入仓。"""
+        src = kf.read_repo_file("frontend/js/views/inspect_desk.js")
+    
+        # 必须消费版本真相字段（而不是只看 aligned_seal）
+>       assert "version_aligned" in src or "enterable" in src, (
+            "检选页必须使用 version_aligned/enterable 判定可入仓，禁止只渲染 aligned_seal"
+        )
+E       AssertionError: 检选页必须使用 version_aligned/enterable 判定可入仓，禁止只渲染 aligned_seal
+E       assert ('version_aligned' in 'import { api } from "../api.js";\nconst { ref, onMounted, defineComponent } = Vue;\nexport function createInspectDesk() {\n  return defineComponent({\n    name: "InspectDesk",\n    setup() {\n      const items = ref([]);\n      const shadow = ref([]);\n      const form = ref({ firing_id: 1, grade: "优等", qty: 10, note: "", mode: "formal", lock_key: "inspect-write" });\n      const msg = ref("");\n      async function load() {\n        const res = await api("/api/inspect");\n        items.value = res.items || [];\n        shadow.value = res.shadow || [];\n      }\n      async function submit() {\n        msg.value = "";\n        try {\n          if (form.value.mode === "formal") {\n            await api("/api/locks/acquire", { method: "POST", body: { lock_key: "inspect-write", ttl_seconds: 180 } });\n          }\n          await api("/api/inspect", { method: "POST", body: form.value });\n          await load();\n        } catch (e) { msg.value = e.message; }\n      }\n      onMounted(load);\n      return { items, shadow, form, msg, submit, load };\n    },\n    template: `\n    <div class="panel">\n      <h3>出窑检选</h3>\n      <p class="muted">正式检选必须对齐已封存窑次；影子模式写入旁路表。</p>\n      <div...ss="row">\n        <div><label>窑次ID</label><input type="number" v-model.number="form.firing_id" /></div>\n        <div><label>等级</label><select v-model="form.grade"><option>优等</option><option>合格</option><option>次品</option><option>废品</option></select></div>\n        <div><label>数量</label><input type="number" v-model.number="form.qty" /></div>\n        <div><label>模式</label><select v-model="form.mode"><option value="formal">正式</option><option value="shadow">影子</option></select></div>\n        <div><label>&nbsp;</label><button class="primary" @click="submit">登记检选</button></div>\n      </div>\n      <p class="tag-bad" v-if="msg">{{ msg }}</p>\n    </div>\n    <div class="panel">\n      <table>\n        <thead><tr><th>ID</th><th>窑次</th><th>等级</th><th>数量</th><th>对齐封存</th><th>操作者</th></tr></thead>\n        <tbody>\n          <tr v-for="it in items" :key="it.id">\n            <td>{{ it.id }}</td><td>{{ it.run_no }}</td><td>{{ it.grade }}</td><td>{{ it.qty }}</td>\n            <td :class="it.aligned_seal ? \'tag-ok\' : \'tag-bad\'">{{ it.aligned_seal ? \'是\' : \'否\' }}</td>\n            <td>{{ it.operator }}</td>\n          </tr>\n        </tbody>\n      </table>\n    </div>`,\n  });\n}\n' or 'enterable' in 'import { api } from "../api.js";\nconst { ref, onMounted, defineComponent } = Vue;\nexport function createInspectDesk() {\n  return defineComponent({\n    name: "InspectDesk",\n    setup() {\n      const items = ref([]);\n      const shadow = ref([]);\n      const form = ref({ firing_id: 1, grade: "优等", qty: 10, note: "", mode: "formal", lock_key: "inspect-write" });\n      const msg = ref("");\n      async function load() {\n        const res = await api("/api/inspect");\n        items.value = res.items || [];\n        shadow.value = res.shadow || [];\n      }\n      async function submit() {\n        msg.value = "";\n        try {\n          if (form.value.mode === "formal") {\n            await api("/api/locks/acquire", { method: "POST", body: { lock_key: "inspect-write", ttl_seconds: 180 } });\n          }\n          await api("/api/inspect", { method: "POST", body: form.value });\n          await load();\n        } catch (e) { msg.value = e.message; }\n      }\n      onMounted(load);\n      return { items, shadow, form, msg, submit, load };\n    },\n    template: `\n    <div class="panel">\n      <h3>出窑检选</h3>\n      <p class="muted">正式检选必须对齐已封存窑次；影子模式写入旁路表。</p>\n      <div...ss="row">\n        <div><label>窑次ID</label><input type="number" v-model.number="form.firing_id" /></div>\n        <div><label>等级</label><select v-model="form.grade"><option>优等</option><option>合格</option><option>次品</option><option>废品</option></select></div>\n        <div><label>数量</label><input type="number" v-model.number="form.qty" /></div>\n        <div><label>模式</label><select v-model="form.mode"><option value="formal">正式</option><option value="shadow">影子</option></select></div>\n        <div><label>&nbsp;</label><button class="primary" @click="submit">登记检选</button></div>\n      </div>\n      <p class="tag-bad" v-if="msg">{{ msg }}</p>\n    </div>\n    <div class="panel">\n      <table>\n        <thead><tr><th>ID</th><th>窑次</th><th>等级</th><th>数量</th><th>对齐封存</th><th>操作者</th></tr></thead>\n        <tbody>\n          <tr v-for="it in items" :key="it.id">\n            <td>{{ it.id }}</td><td>{{ it.run_no }}</td><td>{{ it.grade }}</td><td>{{ it.qty }}</td>\n            <td :class="it.aligned_seal ? \'tag-ok\' : \'tag-bad\'">{{ it.aligned_seal ? \'是\' : \'否\' }}</td>\n            <td>{{ it.operator }}</td>\n          </tr>\n        </tbody>\n      </table>\n    </div>`,\n  });\n}\n')
+
+tests/kf_f13_mirage_ver.py:92: AssertionError
+______________ test_audit_page_records_version_block_and_upgrade _______________
+
+client = <starlette.testclient.TestClient object at 0x7f749ec63ad0>
+
+    def test_audit_page_records_version_block_and_upgrade(client):
+        """收工看操作审计页：升版与串版阻断动作必须进审计流（页面只读自动呈现）。"""
+        h = kf.auth_headers(client, "chief")
+>       fid, v1, v2, lot_old, _ = _stale_and_current_lots(client, h, "KF13-B-AUDIT")
+
+tests/kf_f13_mirage_ver.py:109: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+client = <starlette.testclient.TestClient object at 0x7f749ec63ad0>
+h = {'Authorization': 'Bearer kiln-chief'}, run_prefix = 'KF13-B-AUDIT'
+
+    def _stale_and_current_lots(client, h, run_prefix: str):
+        """构造同一窑次下：旧版批次 L_old（钉 V1）+ 升版 V2 + 现行批次 L_new（钉 V2）。"""
+        fid, seal_v1 = kf.create_sealed_firing(client, h, f"{run_prefix}-FID")
+        v1_id = seal_v1["id"]
+        lot_old = kf.create_inspect_lot(
+            client, h, fid, qty=10, seal_version_id=v1_id,
+            note="升版前检选页登记，页面仍持 V1 版本号",
+        )
+        _, up = kf.upgrade_seal(client, h, fid, change_note="假绿场景升版 V2")
+>       assert up.status_code == 200, up.text
+E       AssertionError: {"detail":"Not Found"}
+E       assert 404 == 200
+E        +  where 404 = <Response [404 Not Found]>.status_code
+
+tests/kf_f13_mirage_ver.py:28: AssertionError
+____ test_concurrent_acquire_two_parties_exactly_one_winner_one_loser_trace ____
+
+client = <starlette.testclient.TestClient object at 0x7f749eb7b3d0>
+
+    def test_concurrent_acquire_two_parties_exactly_one_winner_one_loser_trace(client):
+        """并发双请抢同一把锁：原子占位，恰好一胜一败，败方只留争用痕。"""
+        heads = _two_session_headers(client)
+        barrier = threading.Barrier(2)
+        outcomes: list[dict] = []
+        lock = threading.Lock()
+    
+        def grab(actor: str) -> dict:
+            barrier.wait()
+            r = client.post(
+                "/api/locks/acquire",
+                headers=heads[actor],
+                json={"lock_key": MUTEX_KEY, "ttl_seconds": 60},
+            )
+            with lock:
+                outcomes.append({"actor": actor, "status": r.status_code, "body": r.json() if r.content else {}})
+            return r.status_code
+    
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            statuses = list(pool.map(grab, ["chief", "inspector"]))
+    
+>       assert sorted(statuses) == [200, 409], f"必须恰好一路持锁成功一路 409，实际 {statuses} / {outcomes}"
+E       AssertionError: 必须恰好一路持锁成功一路 409，实际 [200, 200] / [{'actor': 'inspector', 'status': 200, 'body': {'lock_key': '版本入仓互斥', 'holder': 'inspector', 'generation': 1, 'expires_at': '2026-12-02T07:13:51.019527+00:00'}}, {'actor': 'chief', 'status': 200, 'body': {'lock_key': '版本入仓互斥', 'holder': 'chief', 'generation': 1, 'expires_at': '2026-12-02T07:13:51.019493+00:00'}}]
+E       assert [200, 200] == [200, 409]
+E         
+E         At index 1 diff: 200 != 409
+E         
+E         Full diff:
+E           [
+E               200,
+E         -     409,...
+E         
+E         ...Full output truncated (4 lines hidden), use '-vv' to show
+
+tests/kf_f13_race_ver.py:65: AssertionError
+____________ test_concurrent_dual_puts_never_land_second_formal_row ____________
+
+client = <starlette.testclient.TestClient object at 0x7f749d207a90>
+
+    def test_concurrent_dual_puts_never_land_second_formal_row(client):
+        """双会话并发入仓：抢锁败方不写正式；formal 货位册禁第二笔。"""
+        h_chief = kf.auth_headers(client, "chief")
+        h_insp = kf.auth_headers(client, "inspector")
+    
+        fid, seal_v1 = kf.create_sealed_firing(client, h_chief, "KF13-R-RACE-01")
+        lot = kf.create_inspect_lot(
+            client, h_chief, fid, qty=5, seal_version_id=seal_v1["id"],
+            note="并发双请争用批次",
+        )
+        lot_id = lot["id"]
+    
+        barrier = threading.Barrier(2)
+        results: list[dict] = []
+        rlock = threading.Lock()
+    
+        def session_put(actor: str, h: dict) -> dict:
+            barrier.wait()
+            # 页面路径：先抢「版本入仓互斥」；败方不得继续写入
+            acq = client.post(
+                "/api/locks/acquire",
+                headers=h,
+                json={"lock_key": MUTEX_KEY, "ttl_seconds": 60},
+            )
+            put_status = None
+            put_body = None
+            if acq.status_code == 200:
+                pr = client.post(
+                    "/api/warehouse/puts",
+                    headers=h,
+                    json={
+                        "inspect_lot_id": lot_id,
+                        "bay_code": kf.EMPTY_BAY,
+                        "qty": 5,
+                        "lock_key": MUTEX_KEY,
+                    },
+                )
+                put_status = pr.status_code
+                put_body = pr.json() if pr.content else {}
+            with rlock:
+                results.append({"actor": actor, "acquire": acq.status_code, "put": put_status, "put_body": put_body})
+            return results[-1]
+    
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            list(pool.map(lambda a_h: session_put(*a_h), [("chief", h_chief), ("inspector", h_insp)]))
+    
+        acquires = sorted(r["acquire"] for r in results)
+>       assert acquires == [200, 409], f"并发抢锁必须一胜一败: {results}"
+E       AssertionError: 并发抢锁必须一胜一败: [{'actor': 'chief', 'acquire': 200, 'put': 200, 'put_body': {'ok': True}}, {'actor': 'inspector', 'acquire': 200, 'put': 200, 'put_body': {'ok': True}}]
+E       assert [200, 200] == [200, 409]
+E         
+E         At index 1 diff: 200 != 409
+E         
+E         Full diff:
+E           [
+E               200,
+E         -     409,...
+E         
+E         ...Full output truncated (4 lines hidden), use '-vv' to show
+
+tests/kf_f13_race_ver.py:130: AssertionError
+__________ test_race_traces_survive_but_formal_book_has_no_loser_row ___________
+
+client = <starlette.testclient.TestClient object at 0x7f749d299950>
+
+    def test_race_traces_survive_but_formal_book_has_no_loser_row(client):
+        """败方即便直接打入仓端点（绕过页面抢锁），服务端 require_holder 也拒，零落笔。"""
+        h_insp = kf.auth_headers(client, "inspector")
+        h_chief = kf.auth_headers(client, "chief")
+        fid, seal_v1 = kf.create_sealed_firing(client, h_chief, "KF13-R-BYPASS-01")
+        lot = kf.create_inspect_lot(client, h_chief, fid, qty=4, seal_version_id=seal_v1["id"])
+    
+        # chief 持有锁（模拟胜方临界区在途）
+        acq = kf.acquire_mutex(client, h_chief)
+        assert acq.status_code == 200
+    
+        # inspector 未持锁直接打正式入仓路径
+        pr = client.post(
+            "/api/warehouse/puts",
+            headers=h_insp,
+            json={"inspect_lot_id": lot["id"], "bay_code": kf.EMPTY_BAY, "qty": 4, "lock_key": MUTEX_KEY},
+        )
+>       assert pr.status_code == 409, pr.text
+E       AssertionError: {"ok":true}
+E       assert 200 == 409
+E        +  where 200 = <Response [200 OK]>.status_code
+
+tests/kf_f13_race_ver.py:170: AssertionError
+=============================== warnings summary ===============================
+.venv/lib/python3.11/site-packages/starlette/testclient.py:40
+  /workspace/.venv/lib/python3.11/site-packages/starlette/testclient.py:40: DeprecationWarning: The anyio.abc.BlockingPortal alias is deprecated, use anyio.from_thread.BlockingPortal instead.
+    _PortalFactoryType = typing.Callable[[], typing.ContextManager[anyio.abc.BlockingPortal]]
+
+tests/kf_f13_ver_mismatch.py: 7 warnings
+tests/kf_f13_mirage_ver.py: 4 warnings
+tests/kf_f13_race_ver.py: 4 warnings
+  /workspace/app.py:44: DeprecationWarning: 
+          on_event is deprecated, use lifespan event handlers instead.
+  
+          Read more about it in the
+          [FastAPI docs for Lifespan Events](https://fastapi.tiangolo.com/advanced/events/).
+          
+    @app.on_event("startup")
+
+tests/kf_f13_ver_mismatch.py: 7 warnings
+tests/kf_f13_mirage_ver.py: 4 warnings
+tests/kf_f13_race_ver.py: 4 warnings
+  /workspace/.venv/lib/python3.11/site-packages/fastapi/applications.py:4495: DeprecationWarning: 
+          on_event is deprecated, use lifespan event handlers instead.
+  
+          Read more about it in the
+          [FastAPI docs for Lifespan Events](https://fastapi.tiangolo.com/advanced/events/).
+          
+    return self.router.on_event(event_type)
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+FAILED tests/kf_f13_ver_mismatch.py::test_fixture_stale_seal_read_still_formal_put_incident_is_blocked
+FAILED tests/kf_f13_ver_mismatch.py::test_missing_new_version_fk_means_zero_formal_write
+FAILED tests/kf_f13_ver_mismatch.py::test_current_version_lot_put_pins_new_version_fk
+FAILED tests/kf_f13_ver_mismatch.py::test_put_without_version_mutex_lease_is_rejected
+FAILED tests/kf_f13_ver_mismatch.py::test_warehouse_page_wires_mutex_and_version_pin
+FAILED tests/kf_f13_ver_mismatch.py::test_curve_page_exposes_upgrade_and_versions
+FAILED tests/kf_f13_mirage_ver.py::test_inspect_list_does_not_fake_green_for_stale_version
+FAILED tests/kf_f13_mirage_ver.py::test_curve_detail_reports_current_version_and_history
+FAILED tests/kf_f13_mirage_ver.py::test_inspect_page_renders_version_truth_not_aligned_boolean_only
+FAILED tests/kf_f13_mirage_ver.py::test_audit_page_records_version_block_and_upgrade
+FAILED tests/kf_f13_race_ver.py::test_concurrent_acquire_two_parties_exactly_one_winner_one_loser_trace
+FAILED tests/kf_f13_race_ver.py::test_concurrent_dual_puts_never_land_second_formal_row
+FAILED tests/kf_f13_race_ver.py::test_race_traces_survive_but_formal_book_has_no_loser_row
+================== 13 failed, 1 passed, 31 warnings in 7.99s ===================

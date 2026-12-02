@@ -10,6 +10,9 @@ from backend import auth, db
 
 router = APIRouter(prefix="/api/locks", tags=["locks"])
 
+#: kilnfire-13 锁册另起的占位键：封存版本升版 与 检选正式入仓 共用同一互斥临界区。
+ENTRY_MUTEX_KEY = "版本入仓互斥"
+
 
 class AcquireIn(BaseModel):
     lock_key: str
@@ -33,16 +36,28 @@ def acquire(body: AcquireIn, user=Depends(auth.current_user)):
     conn = db.connect()
     try:
         now = datetime.now(timezone.utc)
+        # 立即取 SQLite 写锁，把「查持锁 → 判活 → 占位」压成原子临界区，
+        # 堵 kilnfire-13 并发双请时 check-then-act 的 TOCTOU「无锁双成」。
+        conn.execute("BEGIN IMMEDIATE")
         holder = db.one(conn, "SELECT * FROM lock_holders WHERE lock_key=?", (body.lock_key,))
         if holder and holder["holder"] != user["username"]:
             exp = holder.get("expires_at")
-            if exp and datetime.fromisoformat(exp) > now:
+            active = True
+            if exp:
+                try:
+                    active = datetime.fromisoformat(exp) > now
+                except ValueError:
+                    active = True
+            if active:
                 conn.execute(
                     "INSERT INTO contention_traces(lock_key, actor, result, created_at) VALUES (?,?,?,?)",
                     (body.lock_key, user["username"], "lost", now.isoformat()),
                 )
                 conn.commit()
-                raise HTTPException(status_code=409, detail="锁被占用")
+                raise HTTPException(
+                    status_code=409,
+                    detail=f"锁 {body.lock_key} 被 {holder['holder']} 持有，败方只留争用痕",
+                )
         gen = (holder["generation"] + 1) if holder else 1
         expires = (now + timedelta(seconds=body.ttl_seconds)).isoformat()
         conn.execute(

@@ -28,11 +28,13 @@ def list_firings(_user=Depends(auth.current_user)):
         items = db.rows(
             conn,
             """
-            SELECT f.*, k.code AS kiln_code, c.code AS cart_code, g.batch_no AS glaze_batch_no
+            SELECT f.*, k.code AS kiln_code, c.code AS cart_code, g.batch_no AS glaze_batch_no,
+                   cs.version_no AS current_seal_version_no, cs.id AS current_seal_id
             FROM firings f
             JOIN kilns k ON k.id=f.kiln_id
             JOIN carts c ON c.id=f.cart_id
             LEFT JOIN glaze_batches g ON g.id=f.glaze_batch_id
+            LEFT JOIN curve_seals cs ON cs.firing_id=f.id AND cs.is_current=1
             ORDER BY f.id DESC
             """,
         )

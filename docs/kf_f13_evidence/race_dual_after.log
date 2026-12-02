@@ -1,0 +1,43 @@
+[boot] uvicorn http://127.0.0.1:53141 临时库卷 /tmp/kf_f13_dual_pbbavick/dual.db
+[login] chief / inspector 双会话就绪
+[setup-A] firing=3 sealV1=2 lot=1
+[race-A] 双请结果:
+  - chief: acquire=409 (None) put=None 
+  - inspector: acquire=200 (inspector) put=200 {"ok": true, "seal_version_id": 2, "seal_version_no": 1}
+[PASS] A1 并发抢锁一胜一败 statuses=[200, 409]
+[PASS] A2 仅胜方执行入仓且成功 winners=[('inspector', 200)]
+[PASS] A3 败方未触达正式入仓 
+[PASS] A4 正式货位册仅一笔（禁第二笔） puts=[{'id': 1, 'qty': 5, 'seal_version_id': 2}]
+[PASS] A5 货位容量只加一次 5 bay=[{'used': 5}]
+[PASS] A6 争用痕恰 won/lost 各一 traces=[{'actor': 'inspector', 'result': 'won'}, {'actor': 'chief', 'result': 'lost'}]
+[PASS] B1 升版 V2 成功 status=200 body={'id': 4, 'firing_id': 4, 'version_no': 2, 'seal_token': '96c27f9cc0fb2da2795ee03c', 'point_count': 4, 'peak_c': 1262.0, 'sealed_by': 'chief', 'sealed_at': '2026-12-02T07:22:10.488219+00:00', 'change_note': '双会话脚本升版 V2', 'is_current': 1, 'superseded_at': None}
+[stale-B] chief acquire=200 put=409 {"detail": "串版检选禁入仓：串版：检选读旧封存版 V1（seal#3），现行已升 V2（seal#4）；请按现行新版重新检选对齐后入仓"}
+[PASS] B2 串版入仓被同事务拒 409 put=409 body={'detail': '串版检选禁入仓：串版：检选读旧封存版 V1（seal#3），现行已升 V2（seal#4）；请按现行新版重新检选对齐后入仓'}
+[PASS] B3 串版批次正式货位零落笔 count=[{'c': 0}]
+[PASS] B4 W-A1 容量保持种子值 40 bay=[{'used': 40}]
+[PASS] B5 阻断审计留痕 blocked=[{'actor': 'chief', 'action': 'warehouse.put.blocked', 'entity': 'lot:2'}]
+[PASS] B6 版本链 V1 取代/V2 现行 versions=[{'version_no': 1, 'is_current': 0}, {'version_no': 2, 'is_current': 1}]
+[PASS] B7 新版外键 v2_id 存在且与旧版不同 
+
+[summary] 直查库卷关键表:
+  lock_holders: 3 shown(<=8)
+    {"lock_key": "版本入仓互斥", "holder": "chief", "generation": 1, "expires_at": "2026-12-02T07:23:10.514433+00:00"}
+    {"lock_key": "inspect-write", "holder": "chief", "generation": 2, "expires_at": "2026-12-02T07:25:10.439775+00:00"}
+    {"lock_key": "curve-seal", "holder": "chief", "generation": 2, "expires_at": "2026-12-02T07:25:10.406432+00:00"}
+  contention_traces: 8 shown(<=8)
+    {"id": 8, "lock_key": "版本入仓互斥", "actor": "chief", "result": "won", "created_at": "2026-12-02T07:22:10.514433+00:00"}
+    {"id": 7, "lock_key": "版本入仓互斥", "actor": "chief", "result": "won", "created_at": "2026-12-02T07:22:10.466645+00:00"}
+    {"id": 6, "lock_key": "inspect-write", "actor": "chief", "result": "won", "created_at": "2026-12-02T07:22:10.439775+00:00"}
+    {"id": 5, "lock_key": "curve-seal", "actor": "chief", "result": "won", "created_at": "2026-12-02T07:22:10.406432+00:00"}
+    {"id": 4, "lock_key": "版本入仓互斥", "actor": "chief", "result": "lost", "created_at": "2026-12-02T07:22:10.300065+00:00"}
+    {"id": 3, "lock_key": "版本入仓互斥", "actor": "inspector", "result": "won", "created_at": "2026-12-02T07:22:10.300009+00:00"}
+  warehouse_puts: 1 shown(<=8)
+    {"id": 1, "inspect_lot_id": 1, "bay_code": "W-A2", "qty": 5, "created_at": "2026-12-02T07:22:10.320767+00:00", "seal_version_id": 2}
+  audit_events: 8 shown(<=8)
+    {"id": 17, "actor": "chief", "action": "warehouse.put.blocked", "entity": "lot:2", "detail": "{\"reason\": \"seal_version_mismatch\", \"detail\": \"串版：检选读旧封存版 V1（seal#3），现行已升 V2（seal#4）；请按现行新版重新检选对齐后入仓\", \"inspect_lot_i
+    {"id": 16, "actor": "chief", "action": "curve.seal.upgrade", "entity": "firing:4", "detail": "{\"from_version\": 1, \"from_seal_id\": 3, \"to_version\": 2, \"to_seal_id\": 4, \"change_note\": \"双会话脚本升版 V2\", \"lock_key\"
+    {"id": 15, "actor": "chief", "action": "inspect.formal", "entity": "lot:2", "detail": "{\"firing_id\": 4, \"grade\": \"合格\", \"qty\": 8, \"note\": \"串版旧版批次\", \"lock_key\": \"inspect-write\", \"mode\": \"formal\", \"seal
+    {"id": 14, "actor": "chief", "action": "curve.seal", "entity": "firing:4", "detail": "{\"seal_id\": 3, \"version_no\": 1, \"token\": \"83a4f655dd495ffff5861357\", \"peak\": 1262.0}", "created_at": "2026-12-02T07:22:10.43
+    {"id": 13, "actor": "chief", "action": "curve.point", "entity": "firing:4", "detail": "{\"minute\": 480, \"temp\": 910.0, \"source\": \"manual\"}", "created_at": "2026-12-02T07:22:10.391566+00:00"}
+    {"id": 12, "actor": "chief", "action": "curve.point", "entity": "firing:4", "detail": "{\"minute\": 360, \"temp\": 1262.0, \"source\": \"manual\"}", "created_at": "2026-12-02T07:22:10.376837+00:00"}
+KF13_DUAL_VERDICT=OK 双会话并发抢锁一胜一败、正式册禁第二笔、串版零落笔

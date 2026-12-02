@@ -1,0 +1,10 @@
+[fixture] 临时库卷: /tmp/kf_f13_repro_nx7lpb23/repro.db
+[step1] 封存 V1: curve_seals.id=2 token=83a4f655dd495ffff5861357 peak=1262.0
+[step2] 正式检选批次 L=1 qty=12；请求携带读版 seal_version_id=2
+[step3a] 抢占锁册键 版本入仓互斥: HTTP 200
+[step3] 原生升版成功: V2 curve_seals.id=3 token=1cd141320e8ad998585232a9
+[step4] POST /api/warehouse/puts -> HTTP 409 body={"detail":"串版检选禁入仓：串版：检选读旧封存版 V1（seal#2），现行已升 V2（seal#3）；请按现行新版重新检选对齐后入仓"}
+[verify] formal warehouse_puts for L=1: 0 行；W-A1 used 40 -> 40 (delta=0)
+[verify] 争用痕: [{"lock_key": "curve-seal", "actor": "chief", "result": "won"}, {"lock_key": "inspect-write", "actor": "chief", "result": "won"}, {"lock_key": "版本入仓互斥", "actor": "chief", "result": "won"}]
+[verify] 关键审计: [{"action": "curve.seal", "entity": "firing:3", "detail": "{\"seal_id\": 2, \"version_no\": 1, \"token\": \"83a4f655dd495ffff5861357\", \"peak\": 1262.0}"}, {"action": "curve.seal.upgrade", "entity": "firing:3", "detail": "{\"from_version\": 1, \"from_seal_id\": 2, \"to_version\": 2, \"to_seal_id\": 3, \"change_note\": \"细项复核后升版 V2（复现夹具）\", \"lock_key\": \"版本入仓互斥\"}"}, {"action": "warehouse.put.blocked", "entity": "lot:1", "detail": "{\"reason\": \"seal_version_mismatch\", \"detail\": \"串版：检选读旧封存版 V1（seal#2），现行已升 V2（seal#3）；请按现行新版重新检选对齐后入仓\", \"inspect_lot_id\": 1, \"firing_id\": 3, \"lot_seal
+KF13_REPRO_VERDICT=BLOCKED_ZERO_WRITE 串版入仓被堵：正式货位零落笔、容量未动。

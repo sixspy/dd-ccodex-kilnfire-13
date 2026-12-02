@@ -1,0 +1,51 @@
+============================= test session starts ==============================
+platform linux -- Python 3.11.2, pytest-8.3.4, pluggy-1.7.0 -- /workspace/.venv/bin/python
+rootdir: /workspace
+configfile: pytest.ini
+plugins: anyio-4.16.0
+collecting ... collected 14 items
+
+tests/kf_f13_ver_mismatch.py::test_fixture_stale_seal_read_still_formal_put_incident_is_blocked PASSED [  7%]
+tests/kf_f13_ver_mismatch.py::test_missing_new_version_fk_means_zero_formal_write PASSED [ 14%]
+tests/kf_f13_ver_mismatch.py::test_current_version_lot_put_pins_new_version_fk PASSED [ 21%]
+tests/kf_f13_ver_mismatch.py::test_put_without_version_mutex_lease_is_rejected PASSED [ 28%]
+tests/kf_f13_ver_mismatch.py::test_warehouse_page_wires_mutex_and_version_pin PASSED [ 35%]
+tests/kf_f13_ver_mismatch.py::test_curve_page_exposes_upgrade_and_versions PASSED [ 42%]
+tests/kf_f13_mirage_ver.py::test_inspect_list_does_not_fake_green_for_stale_version PASSED [ 50%]
+tests/kf_f13_mirage_ver.py::test_curve_detail_reports_current_version_and_history PASSED [ 57%]
+tests/kf_f13_mirage_ver.py::test_inspect_page_renders_version_truth_not_aligned_boolean_only PASSED [ 64%]
+tests/kf_f13_mirage_ver.py::test_audit_page_records_version_block_and_upgrade PASSED [ 71%]
+tests/kf_f13_race_ver.py::test_mutex_key_is_the_ledger_placeholder PASSED [ 78%]
+tests/kf_f13_race_ver.py::test_concurrent_acquire_two_parties_exactly_one_winner_one_loser_trace PASSED [ 85%]
+tests/kf_f13_race_ver.py::test_concurrent_dual_puts_never_land_second_formal_row PASSED [ 92%]
+tests/kf_f13_race_ver.py::test_race_traces_survive_but_formal_book_has_no_loser_row PASSED [100%]
+
+=============================== warnings summary ===============================
+.venv/lib/python3.11/site-packages/starlette/testclient.py:40
+  /workspace/.venv/lib/python3.11/site-packages/starlette/testclient.py:40: DeprecationWarning: The anyio.abc.BlockingPortal alias is deprecated, use anyio.from_thread.BlockingPortal instead.
+    _PortalFactoryType = typing.Callable[[], typing.ContextManager[anyio.abc.BlockingPortal]]
+
+tests/kf_f13_ver_mismatch.py: 7 warnings
+tests/kf_f13_mirage_ver.py: 4 warnings
+tests/kf_f13_race_ver.py: 4 warnings
+  /workspace/app.py:44: DeprecationWarning: 
+          on_event is deprecated, use lifespan event handlers instead.
+  
+          Read more about it in the
+          [FastAPI docs for Lifespan Events](https://fastapi.tiangolo.com/advanced/events/).
+          
+    @app.on_event("startup")
+
+tests/kf_f13_ver_mismatch.py: 7 warnings
+tests/kf_f13_mirage_ver.py: 4 warnings
+tests/kf_f13_race_ver.py: 4 warnings
+  /workspace/.venv/lib/python3.11/site-packages/fastapi/applications.py:4495: DeprecationWarning: 
+          on_event is deprecated, use lifespan event handlers instead.
+  
+          Read more about it in the
+          [FastAPI docs for Lifespan Events](https://fastapi.tiangolo.com/advanced/events/).
+          
+    return self.router.on_event(event_type)
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+======================= 14 passed, 31 warnings in 7.76s ========================

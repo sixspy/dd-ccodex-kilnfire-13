@@ -22,10 +22,85 @@ def db_path() -> Path:
 def connect() -> sqlite3.Connection:
     path = db_path()
     path.parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(str(path), check_same_thread=False)
+    conn = sqlite3.connect(str(path), check_same_thread=False, timeout=15.0)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys=ON")
+    # 并发双请时让写锁等待而非立刻 SQLITE_BUSY（kilnfire-13 版本入仓互斥）
+    conn.execute("PRAGMA busy_timeout=8000")
     return conn
+
+
+def _table_columns(c: sqlite3.Connection, table: str) -> set[str]:
+    return {row[1] for row in c.execute(f"PRAGMA table_info({table})").fetchall()}
+
+
+def _migrate_kf_f13(c: sqlite3.Connection) -> None:
+    """kilnfire-13：封存版本化 + 检选/入仓钉封存版本外键。
+
+    对现网库卷（docker 挂载 ./data:/data 的 kilnfire.db）做无损增量迁移：
+    旧 curve_seals 为「一窑次一封存」的 UNIQUE(firing_id) 单版本表，
+    重建为 (firing_id, version_no) 多版本表并把旧封存行迁为 V1 现行；
+    inspect_lots / warehouse_puts 增量补 seal_version_id 外键列。
+    """
+    seal_cols = _table_columns(c, "curve_seals")
+    if seal_cols and "version_no" not in seal_cols:
+        c.execute("ALTER TABLE curve_seals RENAME TO curve_seals_legacy_kf13")
+        c.execute(
+            """
+            CREATE TABLE curve_seals (
+              id INTEGER PRIMARY KEY,
+              firing_id INTEGER NOT NULL REFERENCES firings(id),
+              version_no INTEGER NOT NULL DEFAULT 1,
+              seal_token TEXT NOT NULL,
+              point_count INTEGER NOT NULL,
+              peak_c REAL NOT NULL,
+              sealed_by TEXT NOT NULL,
+              sealed_at TEXT NOT NULL,
+              change_note TEXT NOT NULL DEFAULT '',
+              is_current INTEGER NOT NULL DEFAULT 1,
+              superseded_at TEXT,
+              UNIQUE(firing_id, version_no)
+            )
+            """
+        )
+        c.execute(
+            """
+            INSERT INTO curve_seals
+              (id, firing_id, version_no, seal_token, point_count, peak_c,
+               sealed_by, sealed_at, change_note, is_current, superseded_at)
+            SELECT id, firing_id, 1, seal_token, point_count, peak_c,
+                   sealed_by, sealed_at, '', 1, NULL
+            FROM curve_seals_legacy_kf13
+            """
+        )
+        c.execute("DROP TABLE curve_seals_legacy_kf13")
+
+    inspect_cols = _table_columns(c, "inspect_lots")
+    if inspect_cols and "seal_version_id" not in inspect_cols:
+        c.execute(
+            "ALTER TABLE inspect_lots ADD COLUMN seal_version_id INTEGER "
+            "REFERENCES curve_seals(id)"
+        )
+
+    put_cols = _table_columns(c, "warehouse_puts")
+    if put_cols and "seal_version_id" not in put_cols:
+        c.execute(
+            "ALTER TABLE warehouse_puts ADD COLUMN seal_version_id INTEGER "
+            "REFERENCES curve_seals(id)"
+        )
+
+    c.execute(
+        "CREATE INDEX IF NOT EXISTS idx_curve_seals_firing_current "
+        "ON curve_seals(firing_id, is_current)"
+    )
+    c.execute(
+        "CREATE INDEX IF NOT EXISTS idx_inspect_lots_seal_version "
+        "ON inspect_lots(seal_version_id)"
+    )
+    c.execute(
+        "CREATE INDEX IF NOT EXISTS idx_warehouse_puts_seal_version "
+        "ON warehouse_puts(seal_version_id)"
+    )
 
 
 def init_schema(conn: sqlite3.Connection | None = None) -> None:
@@ -84,12 +159,17 @@ def init_schema(conn: sqlite3.Connection | None = None) -> None:
         );
         CREATE TABLE IF NOT EXISTS curve_seals (
           id INTEGER PRIMARY KEY,
-          firing_id INTEGER UNIQUE NOT NULL REFERENCES firings(id),
+          firing_id INTEGER NOT NULL REFERENCES firings(id),
+          version_no INTEGER NOT NULL DEFAULT 1,
           seal_token TEXT NOT NULL,
           point_count INTEGER NOT NULL,
           peak_c REAL NOT NULL,
           sealed_by TEXT NOT NULL,
-          sealed_at TEXT NOT NULL
+          sealed_at TEXT NOT NULL,
+          change_note TEXT NOT NULL DEFAULT '',
+          is_current INTEGER NOT NULL DEFAULT 1,
+          superseded_at TEXT,
+          UNIQUE(firing_id, version_no)
         );
         CREATE TABLE IF NOT EXISTS inspect_lots (
           id INTEGER PRIMARY KEY,
@@ -97,6 +177,7 @@ def init_schema(conn: sqlite3.Connection | None = None) -> None:
           grade TEXT NOT NULL,
           qty INTEGER NOT NULL,
           aligned_seal INTEGER NOT NULL DEFAULT 0,
+          seal_version_id INTEGER REFERENCES curve_seals(id),
           created_at TEXT NOT NULL,
           operator TEXT NOT NULL,
           note TEXT DEFAULT ''
@@ -112,7 +193,8 @@ def init_schema(conn: sqlite3.Connection | None = None) -> None:
           inspect_lot_id INTEGER NOT NULL REFERENCES inspect_lots(id),
           bay_code TEXT NOT NULL,
           qty INTEGER NOT NULL,
-          created_at TEXT NOT NULL
+          created_at TEXT NOT NULL,
+          seal_version_id INTEGER REFERENCES curve_seals(id)
         );
         CREATE TABLE IF NOT EXISTS lock_holders (
           lock_key TEXT PRIMARY KEY,
@@ -163,6 +245,7 @@ def init_schema(conn: sqlite3.Connection | None = None) -> None:
         );
         """
     )
+    _migrate_kf_f13(c)
     c.commit()
     if own:
         c.close()

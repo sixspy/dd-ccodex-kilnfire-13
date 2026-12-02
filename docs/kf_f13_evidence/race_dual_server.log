@@ -1,0 +1,38 @@
+INFO:     Started server process [1326]
+INFO:     Waiting for application startup.
+INFO:     Application startup complete.
+INFO:     Uvicorn running on http://127.0.0.1:53141 (Press CTRL+C to quit)
+INFO:     127.0.0.1:59976 - "GET /api/health HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59988 - "POST /api/login HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59994 - "POST /api/login HTTP/1.1" 200 OK
+INFO:     127.0.0.1:60010 - "POST /api/firings HTTP/1.1" 200 OK
+INFO:     127.0.0.1:60010 - "POST /api/curves/3/points HTTP/1.1" 200 OK
+INFO:     127.0.0.1:60010 - "POST /api/curves/3/points HTTP/1.1" 200 OK
+INFO:     127.0.0.1:60010 - "POST /api/curves/3/points HTTP/1.1" 200 OK
+INFO:     127.0.0.1:60010 - "POST /api/curves/3/points HTTP/1.1" 200 OK
+INFO:     127.0.0.1:60010 - "POST /api/locks/acquire HTTP/1.1" 200 OK
+INFO:     127.0.0.1:60010 - "POST /api/curves/3/seal HTTP/1.1" 200 OK
+INFO:     127.0.0.1:60010 - "POST /api/locks/acquire HTTP/1.1" 200 OK
+INFO:     127.0.0.1:60010 - "POST /api/inspect HTTP/1.1" 200 OK
+INFO:     127.0.0.1:60014 - "POST /api/locks/acquire HTTP/1.1" 200 OK
+INFO:     127.0.0.1:60010 - "POST /api/locks/acquire HTTP/1.1" 409 Conflict
+INFO:     127.0.0.1:60014 - "POST /api/warehouse/puts HTTP/1.1" 200 OK
+INFO:     127.0.0.1:60014 - "POST /api/locks/release?lock_key=%E7%89%88%E6%9C%AC%E5%85%A5%E4%BB%93%E4%BA%92%E6%96%A5 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:60010 - "POST /api/firings HTTP/1.1" 200 OK
+INFO:     127.0.0.1:60010 - "POST /api/curves/4/points HTTP/1.1" 200 OK
+INFO:     127.0.0.1:60010 - "POST /api/curves/4/points HTTP/1.1" 200 OK
+INFO:     127.0.0.1:60010 - "POST /api/curves/4/points HTTP/1.1" 200 OK
+INFO:     127.0.0.1:60010 - "POST /api/curves/4/points HTTP/1.1" 200 OK
+INFO:     127.0.0.1:60010 - "POST /api/locks/acquire HTTP/1.1" 200 OK
+INFO:     127.0.0.1:60010 - "POST /api/curves/4/seal HTTP/1.1" 200 OK
+INFO:     127.0.0.1:60010 - "POST /api/locks/acquire HTTP/1.1" 200 OK
+INFO:     127.0.0.1:60010 - "POST /api/inspect HTTP/1.1" 200 OK
+INFO:     127.0.0.1:60010 - "POST /api/locks/acquire HTTP/1.1" 200 OK
+INFO:     127.0.0.1:60010 - "POST /api/curves/4/seal-upgrade HTTP/1.1" 200 OK
+INFO:     127.0.0.1:60010 - "POST /api/locks/release?lock_key=%E7%89%88%E6%9C%AC%E5%85%A5%E4%BB%93%E4%BA%92%E6%96%A5 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:60010 - "POST /api/locks/acquire HTTP/1.1" 200 OK
+INFO:     127.0.0.1:60010 - "POST /api/warehouse/puts HTTP/1.1" 409 Conflict
+INFO:     Shutting down
+INFO:     Waiting for application shutdown.
+INFO:     Application shutdown complete.
+INFO:     Finished server process [1326]
